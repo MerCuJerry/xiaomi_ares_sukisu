@@ -1,0 +1,82 @@
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -191,3 +191,5 @@
+ obj-$(CONFIG_TRUSTY)	+= trusty/
+ obj-$(CONFIG_GNSS)		+= gnss/
+ 
++
++obj-$(CONFIG_KSU) += kernelsu/
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -219,4 +219,5 @@
+ 
+ source "drivers/p73-spi/Kconfig"
+ 
++source "drivers/kernelsu/Kconfig"
+ endmenu
+--- a/arch/arm64/configs/ares_user_defconfig
++++ b/arch/arm64/configs/ares_user_defconfig
+@@ -5617,3 +5617,7 @@
+ CONFIG_SBITMAP=y
+ # CONFIG_STRING_SELFTEST is not set
+ CONFIG_HWCONF_MANAGER=y
++
++CONFIG_KSU=y
++# CONFIG_KSU_SUSFS is not set
++# CONFIG_KPM is not set
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -1710,6 +1710,11 @@
+ 	if (IS_ERR(filename))
+ 		return PTR_ERR(filename);
+ 
++#ifdef CONFIG_KSU
++	extern int ksu_handle_execveat(int *, struct filename **, void *, void *, int *);
++	ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
++#endif
++
+ 	/*
+ 	 * We move the actual failure in case of RLIMIT_NPROC excess from
+ 	 * set*uid() to execve() because too many poorly written programs
+--- a/fs/open.c
++++ b/fs/open.c
+@@ -369,6 +369,11 @@
+ 	int res;
+ 	unsigned int lookup_flags = LOOKUP_FOLLOW;
+ 
++#ifdef CONFIG_KSU
++	extern int ksu_handle_faccessat(int *, const char __user **, int *, int *);
++	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
++#endif
++
+ 	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
+ 		return -EINVAL;
+ 
+--- a/fs/stat.c
++++ b/fs/stat.c
+@@ -360,6 +360,11 @@
+ {
+ 	struct kstat stat;
+ 	int error;
++
++#ifdef CONFIG_KSU
++	extern int ksu_handle_stat(int *, const char __user **, int *);
++	ksu_handle_stat(&dfd, &filename, &flag);
++#endif
+ 
+ 	error = vfs_fstatat(dfd, filename, &stat, flag);
+ 	if (error)
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -290,6 +290,11 @@
+ 	struct pid_namespace *pid_ns = task_active_pid_ns(current);
+ 	char buffer[256];
+ 	int ret = 0;
++
++#ifdef CONFIG_KSU
++	extern int ksu_handle_sys_reboot(int, int, unsigned int, void __user **);
++	ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
++#endif
+ 
+ 	/* We only trust the superuser with rebooting the system. */
+ 	if (!ns_capable(pid_ns->user_ns, CAP_SYS_BOOT))

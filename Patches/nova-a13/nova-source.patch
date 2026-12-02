@@ -1,0 +1,46 @@
+diff --git a/kernel/extension/kpm/kpm.c b/kernel/extension/kpm/kpm.c
+index 5735c2d3..760ea073 100644
+--- a/kernel/extension/kpm/kpm.c
++++ b/kernel/extension/kpm/kpm.c
+@@ -179,7 +179,11 @@ int do_kpm(void __user *arg)
+     int result;
+     /* Called only through the manager_or_root-authorized extension ioctl. */
+     if (copy_from_user(&cmd, arg, sizeof(cmd))) return -EFAULT;
++#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 0, 0)
++    if (!access_ok(VERIFY_WRITE, u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;
++#else
+     if (!access_ok(u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;
++#endif
+     result = handle_kpm(&cmd);
+     return copy_to_user(u64_to_user_ptr(cmd.result_code), &result, sizeof(result)) ? -EFAULT : 0;
+ }
+diff --git a/kernel/kernel_includes.h b/kernel/kernel_includes.h
+index 422fde3d..367798a3 100644
+--- a/kernel/kernel_includes.h
++++ b/kernel/kernel_includes.h
+@@ -73,7 +73,6 @@
+ #include <linux/vmalloc.h>
+ #include <linux/tty.h>
+ #include <linux/kref.h>
+-#include <linux/static_call.h>
+ #include "arch.h"
+ #ifdef CONFIG_KSU_SUSFS
+ #include <linux/susfs.h>
+diff --git a/kernel/supercall/dispatch.c b/kernel/supercall/dispatch.c
+index 8e9f13da..d1af3450 100644
+--- a/kernel/supercall/dispatch.c
++++ b/kernel/supercall/dispatch.c
+@@ -621,8 +621,13 @@ static int do_lookup_symbols(void __user *arg)
+     if (!cmd.count || cmd.count > KSU_LOOKUP_SYMBOLS_MAX)
+         return -EINVAL;
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 18, 0)
++    names = kvzalloc(cmd.count * sizeof(*names), GFP_KERNEL);
++    addrs = kvzalloc(cmd.count * sizeof(*addrs), GFP_KERNEL);
++#else
+     names = kvcalloc(cmd.count, sizeof(*names), GFP_KERNEL);
+     addrs = kvcalloc(cmd.count, sizeof(*addrs), GFP_KERNEL);
++#endif
+     if (!names || !addrs) {
+         ret = -ENOMEM;
+         goto out;

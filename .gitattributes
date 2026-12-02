@@ -1,0 +1,2 @@
+/build-nova-a13.sh text eol=lf
+/Patches/nova-a13/*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
