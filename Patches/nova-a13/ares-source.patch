@@ -1,0 +1,169 @@
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -191,3 +191,5 @@
+ obj-$(CONFIG_TRUSTY)	+= trusty/
+ obj-$(CONFIG_GNSS)		+= gnss/
+ 
++
++obj-$(CONFIG_KSU) += kernelsu/
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -219,4 +219,5 @@
+ 
+ source "drivers/p73-spi/Kconfig"
+ 
++source "drivers/kernelsu/Kconfig"
+ endmenu
+--- a/arch/arm64/configs/ares_user_defconfig
++++ b/arch/arm64/configs/ares_user_defconfig
+@@ -5617,3 +5617,7 @@
+ CONFIG_SBITMAP=y
+ # CONFIG_STRING_SELFTEST is not set
+ CONFIG_HWCONF_MANAGER=y
++
++CONFIG_KSU=y
++# CONFIG_KSU_SUSFS is not set
++# CONFIG_KPM is not set
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -1710,6 +1710,11 @@
+ 	if (IS_ERR(filename))
+ 		return PTR_ERR(filename);
+ 
++#ifdef CONFIG_KSU
++	extern int ksu_handle_execveat(int *, struct filename **, void *, void *, int *);
++	ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
++#endif
++
+ 	/*
+ 	 * We move the actual failure in case of RLIMIT_NPROC excess from
+ 	 * set*uid() to execve() because too many poorly written programs
+--- a/fs/open.c
++++ b/fs/open.c
+@@ -369,6 +369,11 @@
+ 	int res;
+ 	unsigned int lookup_flags = LOOKUP_FOLLOW;
+ 
++#ifdef CONFIG_KSU
++	extern int ksu_handle_faccessat(int *, const char __user **, int *, int *);
++	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
++#endif
++
+ 	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
+ 		return -EINVAL;
+ 
+--- a/fs/read_write.c
++++ b/fs/read_write.c
+@@ -440,6 +440,16 @@
+ 	if (unlikely(!access_ok(VERIFY_WRITE, buf, count)))
+ 		return -EFAULT;
+ 
++#ifdef CONFIG_KSU
++	{
++		extern bool ksu_vfs_read_hook;
++		extern int ksu_handle_vfs_read(struct file **, char __user **, size_t *, loff_t **);
++
++		if (unlikely(ksu_vfs_read_hook))
++			ksu_handle_vfs_read(&file, &buf, &count, &pos);
++	}
++#endif
++
+ 	ret = rw_verify_area(READ, file, pos, count);
+ 	if (!ret) {
+ 		if (count > MAX_RW_COUNT)
+--- a/fs/stat.c
++++ b/fs/stat.c
+@@ -361,6 +361,11 @@
+ 	struct kstat stat;
+ 	int error;
+ 
++#ifdef CONFIG_KSU
++	extern int ksu_handle_stat(int *, const char __user **, int *);
++	ksu_handle_stat(&dfd, &filename, &flag);
++#endif
++
+ 	error = vfs_fstatat(dfd, filename, &stat, flag);
+ 	if (error)
+ 		return error;
+@@ -372,6 +377,13 @@
+ {
+ 	struct kstat stat;
+ 	int error = vfs_fstat(fd, &stat);
++
++#ifdef CONFIG_KSU
++	if (!error) {
++		extern void ksu_handle_vfs_fstat(int, loff_t *);
++		ksu_handle_vfs_fstat(fd, &stat.size);
++	}
++#endif
+ 
+ 	if (!error)
+ 		error = cp_new_stat(&stat, statbuf);
+@@ -493,6 +505,13 @@
+ 	struct kstat stat;
+ 	int error = vfs_fstat(fd, &stat);
+ 
++#ifdef CONFIG_KSU
++	if (!error) {
++		extern void ksu_handle_vfs_fstat(int, loff_t *);
++		ksu_handle_vfs_fstat(fd, &stat.size);
++	}
++#endif
++
+ 	if (!error)
+ 		error = cp_new_stat64(&stat, statbuf);
+ 
+@@ -504,6 +523,11 @@
+ {
+ 	struct kstat stat;
+ 	int error;
++
++#ifdef CONFIG_KSU
++	extern int ksu_handle_stat(int *, const char __user **, int *);
++	ksu_handle_stat(&dfd, &filename, &flag);
++#endif
+ 
+ 	error = vfs_fstatat(dfd, filename, &stat, flag);
+ 	if (error)
+@@ -643,6 +667,13 @@
+ 	struct kstat stat;
+ 	int error;
+ 
++#ifdef CONFIG_KSU
++	extern int ksu_handle_stat(int *, const char __user **, int *);
++	int ksu_dfd = (int)dfd;
++	ksu_handle_stat(&ksu_dfd, &filename, &flag);
++	dfd = (unsigned int)ksu_dfd;
++#endif
++
+ 	error = vfs_fstatat(dfd, filename, &stat, flag);
+ 	if (error)
+ 		return error;
+@@ -655,6 +686,13 @@
+ {
+ 	struct kstat stat;
+ 	int error = vfs_fstat(fd, &stat);
++
++#ifdef CONFIG_KSU
++	if (!error) {
++		extern void ksu_handle_vfs_fstat(int, loff_t *);
++		ksu_handle_vfs_fstat(fd, &stat.size);
++	}
++#endif
+ 
+ 	if (!error)
+ 		error = cp_compat_stat(&stat, statbuf);
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -290,6 +290,11 @@
+ 	struct pid_namespace *pid_ns = task_active_pid_ns(current);
+ 	char buffer[256];
+ 	int ret = 0;
++
++#ifdef CONFIG_KSU
++	extern int ksu_handle_sys_reboot(int, int, unsigned int, void __user **);
++	ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
++#endif
+ 
+ 	/* We only trust the superuser with rebooting the system. */
+ 	if (!ns_capable(pid_ns->user_ns, CAP_SYS_BOOT))
